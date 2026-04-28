@@ -1,0 +1,113 @@
+version: '3.9'
+
+# Development infrastructure stack
+# Usage: docker compose -f docker-compose.dev.yml up -d
+
+services:
+  # ============================================================
+  # PostgreSQL + TimescaleDB + pgvector
+  # ============================================================
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    container_name: healthcopilot-postgres
+    environment:
+      POSTGRES_USER: healthcopilot
+      POSTGRES_PASSWORD: dev_password_change_me
+      POSTGRES_DB: healthcopilot_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U healthcopilot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================
+  # Redis — Session cache, rate limiting, pub/sub
+  # ============================================================
+  redis:
+    image: redis:7-alpine
+    container_name: healthcopilot-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ============================================================
+  # Apache Kafka (KRaft mode — no Zookeeper)
+  # ============================================================
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: healthcopilot-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      CLUSTER_ID: 'healthcopilot-dev-cluster'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_LOG_RETENTION_HOURS: 168  # 7 days for dev
+    ports:
+      - "9094:9094"
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+  # ============================================================
+  # ChromaDB — Vector database for RAG
+  # ============================================================
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: healthcopilot-chromadb
+    ports:
+      - "8000:8000"
+    volumes:
+      - chromadata:/chroma/chroma
+    environment:
+      IS_PERSISTENT: "TRUE"
+
+  # ============================================================
+  # Grafana — Observability dashboards
+  # ============================================================
+  grafana:
+    image: grafana/grafana:latest
+    container_name: healthcopilot-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+    volumes:
+      - grafanadata:/var/lib/grafana
+
+  # ============================================================
+  # Kafka UI — Dev tool for inspecting topics/messages
+  # ============================================================
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: healthcopilot-kafka-ui
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: healthcopilot-dev
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    depends_on:
+      - kafka
+
+volumes:
+  pgdata:
+  chromadata:
+  grafanadata:

@@ -1,0 +1,32 @@
+# Mac
+.DS_Store
+
+# Node
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Android
+.gradle
+local.properties
+*.imc
+*.modules
+.idea
+*.apk
+*.aar
+*.keystore
+
+# iOS
+ios/build/
+ios/Pods/
+ios/.xcode.env.local
+*.xcworkspace
+*.xcuserdatad
+*.xcstate
+
+# React Native
+.expo/
+.expo-shared/
+
+# TypeScript
+tsconfig.tsbuildinfo
